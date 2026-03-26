@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { initiateVoiceCall, getCallStatus } from '../services/api'
 
@@ -58,18 +58,20 @@ export default function VoiceCallButton({ sessionId, patientPhone }: VoiceCallBu
     let attempts = 0
 
     const poll = async () => {
-      if (attempts > 30) return // Stop after 90 seconds
+      if (attempts > 60) return // stop after ~3 minutes
       attempts++
       try {
         const status = await getCallStatus(callId)
-        if (status.status === 'in-progress' || status.status === 'answered') {
-          setCallState('connected')
-        } else if (status.status === 'ended' || status.status === 'failed') {
+        if (status.status === 'ended' || status.status === 'failed') {
           setCallState('idle')
           setShowModal(false)
-        } else {
-          setTimeout(poll, 3000)
+          return // stop polling
         }
+        if (status.status === 'in-progress') {
+          setCallState('connected')
+        }
+        // keep polling regardless — need to catch the 'ended' transition
+        setTimeout(poll, 3000)
       } catch {
         setTimeout(poll, 3000)
       }
