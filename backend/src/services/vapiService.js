@@ -54,6 +54,8 @@ async function initiateCall(session, phoneOverride) {
     callPayload.assistantId = process.env.VAPI_ASSISTANT_ID;
     callPayload.assistantOverrides = {
       model: {
+        provider: 'openai',
+        model: 'gpt-4o',
         messages: [
           { role: 'system', content: contextPrompt },
         ],
@@ -64,7 +66,7 @@ async function initiateCall(session, phoneOverride) {
     callPayload.assistant = {
       model: {
         provider: 'openai',
-        model: 'gpt-4o-mini',
+        model: 'gpt-4o',
         temperature: 0.4,
         maxTokens: 300,
         messages: [

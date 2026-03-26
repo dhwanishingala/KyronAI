@@ -121,9 +121,11 @@ function buildVapiContextPrompt(session) {
   const patientName = intake.firstName ? `${intake.firstName} ${intake.lastName || ''}`.trim() : 'the patient';
 
   // Get last 3 conversation turns as summary
-  const recentMessages = messages.slice(-6).map(m =>
-    `${m.role === 'user' ? 'Patient' : 'Kyra'}: ${typeof m.content === 'string' ? m.content : m.content.map(c => c.text || '').join('')}`
-  ).join('\n');
+  const recentMessages = messages
+    .slice(-6)
+    .filter(m => m.content && typeof m.content === 'string' && m.role !== 'tool')
+    .map(m => `${m.role === 'user' ? 'Patient' : 'Kyra'}: ${m.content}`)
+    .join('\n');
 
   return `You are Kyra, the Kyron Medical voice assistant. You are calling ${patientName}.
 
