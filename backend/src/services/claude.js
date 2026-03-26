@@ -60,13 +60,22 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_available_slots',
-      description: 'Get available appointment slots for a specific doctor. Returns a list of available times.',
+      description: 'Get available appointment slots for a specific doctor. Pass optional filters if the patient has expressed a day or time preference (e.g. "Tuesday", "morning").',
       parameters: {
         type: 'object',
         properties: {
           doctorId: {
             type: 'string',
             description: 'The doctor ID to get slots for',
+          },
+          preferredDay: {
+            type: 'string',
+            description: 'Day of week the patient prefers, e.g. "Monday", "Tuesday", "Wednesday". Omit if no day preference expressed.',
+          },
+          preferredTime: {
+            type: 'string',
+            enum: ['morning', 'afternoon'],
+            description: 'Time of day preference. "morning" = before noon, "afternoon" = noon or later. Omit if no time preference expressed.',
           },
         },
         required: ['doctorId'],
@@ -124,14 +133,13 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_prescription_status',
-      description: 'Check prescription refill status for a patient.',
+      description: 'Check prescription refill status for the current patient. Patient identity is resolved automatically from the session phone number.',
       parameters: {
         type: 'object',
         properties: {
-          patientName: { type: 'string' },
-          medication: { type: 'string', description: 'Medication name (optional)' },
+          medication: { type: 'string', description: 'Medication name the patient is asking about (optional — omit to return their most recent prescription)' },
         },
-        required: ['patientName'],
+        required: [],
       },
     },
   },
@@ -197,11 +205,37 @@ async function executeTool(toolName, toolInput, session) {
     }
 
     case 'get_available_slots': {
-      const slots = getAvailableSlots(toolInput.doctorId, 16);
+      const filters = {};
+      if (toolInput.preferredDay) filters.preferredDay = toolInput.preferredDay;
+      if (toolInput.preferredTime) filters.preferredTime = toolInput.preferredTime;
+      const slots = getAvailableSlots(toolInput.doctorId, 16, filters);
       const doctor = getDoctor(toolInput.doctorId);
       sessionUpdates.phase = 'SLOT_SELECTION';
-      result = JSON.stringify({ slots, count: slots.length });
-      action = { type: 'show_slots', data: { slots, doctor } };
+
+      const hasFilters = filters.preferredDay || filters.preferredTime;
+
+      if (slots.length === 0 && hasFilters) {
+        // No slots matched — fetch unfiltered alternatives and surface what days ARE available
+        const alternatives = getAvailableSlots(toolInput.doctorId, 16, {});
+        const availableDays = [...new Set(alternatives.map(s => s.displayDate.split(',')[0]))]; // e.g. ["Monday", "Wednesday"]
+        result = JSON.stringify({
+          slots: [],
+          count: 0,
+          filtersApplied: [filters.preferredDay, filters.preferredTime].filter(Boolean).join(', '),
+          noMatch: true,
+          alternatives,
+          alternativeDays: availableDays.slice(0, 4),
+          suggestion: `No slots found matching the requested constraint. Offer the alternatives and ask which day works best.`,
+        });
+        action = { type: 'show_slots', data: { slots: alternatives, doctor, constraintMiss: true } };
+      } else {
+        result = JSON.stringify({
+          slots,
+          count: slots.length,
+          filtersApplied: hasFilters ? [filters.preferredDay, filters.preferredTime].filter(Boolean).join(', ') : 'none',
+        });
+        action = { type: 'show_slots', data: { slots, doctor } };
+      }
       break;
     }
 
@@ -277,7 +311,8 @@ async function executeTool(toolName, toolInput, session) {
     }
 
     case 'get_prescription_status': {
-      const status = getPrescriptionStatus(toolInput.patientName, toolInput.medication);
+      const phone = session.intake.phone || null;
+      const status = getPrescriptionStatus(phone, toolInput.medication);
       result = JSON.stringify(status);
       action = { type: 'show_prescription_status', data: status };
       break;

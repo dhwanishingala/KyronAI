@@ -128,6 +128,26 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_appt_patient ON appointments(patient_id);
   CREATE INDEX IF NOT EXISTS idx_appt_doctor  ON appointments(doctor_id);
   CREATE INDEX IF NOT EXISTS idx_appt_date    ON appointments(appointment_date);
+
+  -- ─────────────────────────────────────────────
+  -- PRESCRIPTIONS  (seeded per patient, per medication)
+  -- ─────────────────────────────────────────────
+  CREATE TABLE IF NOT EXISTS prescriptions (
+    id                  TEXT PRIMARY KEY,
+    patient_phone       TEXT,             -- lookup key (matches patients.phone)
+    patient_name        TEXT,             -- loose match fallback
+    medication_name     TEXT NOT NULL,
+    medication_key      TEXT NOT NULL,    -- lowercase first word, for fast lookup
+    last_filled         TEXT,
+    refills_remaining   INTEGER DEFAULT 0,
+    status              TEXT DEFAULT 'pending', -- ready | pending | needs_auth
+    ready_date          TEXT,
+    prescribing_doctor  TEXT,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_rx_phone ON prescriptions(patient_phone);
+  CREATE INDEX IF NOT EXISTS idx_rx_key   ON prescriptions(medication_key);
 `);
 
 console.log('[DB] SQLite initialized:', DB_PATH);

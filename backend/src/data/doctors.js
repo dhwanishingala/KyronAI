@@ -210,6 +210,15 @@ seedDatabase();
 
 function getDoctors() {
   const rows = db.prepare('SELECT * FROM doctors').all();
+  const kwRows = db.prepare('SELECT doctor_id, keyword FROM doctor_keywords').all();
+
+  // Group keywords by doctor_id
+  const kwMap = {};
+  for (const { doctor_id, keyword } of kwRows) {
+    if (!kwMap[doctor_id]) kwMap[doctor_id] = [];
+    kwMap[doctor_id].push(keyword);
+  }
+
   return rows.map(r => ({
     id: r.id,
     name: r.name,
@@ -221,6 +230,7 @@ function getDoctors() {
     availableDays: JSON.parse(r.available_days),
     startHour: r.start_hour,
     endHour: r.end_hour,
+    keywords: kwMap[r.id] || [],
   }));
 }
 
@@ -253,14 +263,45 @@ function matchDoctors(reason) {
   return ranked;
 }
 
-function getAvailableSlots(doctorId, limit = 16) {
+const DAY_NAME_TO_NUM = {
+  sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6,
+  sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6,
+};
+
+// filters: { preferredDay?: string, preferredTime?: 'morning'|'afternoon', afterDate?: string }
+function getAvailableSlots(doctorId, limit = 16, filters = {}) {
   const now = new Date().toISOString();
-  return db.prepare(`
+
+  // Fetch a larger pool when filtering so we can find enough matching slots
+  const poolSize = filters.preferredDay || filters.preferredTime ? 200 : limit;
+
+  let rows = db.prepare(`
     SELECT * FROM slots
     WHERE doctor_id = ? AND is_booked = 0 AND datetime > ?
     ORDER BY datetime ASC
     LIMIT ?
-  `).all(doctorId, now, limit).map(r => ({
+  `).all(doctorId, now, poolSize);
+
+  // Filter by day of week
+  if (filters.preferredDay) {
+    const targetDay = DAY_NAME_TO_NUM[filters.preferredDay.toLowerCase()];
+    if (targetDay !== undefined) {
+      rows = rows.filter(r => {
+        const [y, m, d] = r.slot_date.split('-').map(Number);
+        return new Date(y, m - 1, d).getDay() === targetDay;
+      });
+    }
+  }
+
+  // Filter by time of day: morning = before 12:00, afternoon = 12:00+
+  if (filters.preferredTime) {
+    rows = rows.filter(r => {
+      const hour = parseInt(r.slot_time.split(':')[0], 10);
+      return filters.preferredTime === 'morning' ? hour < 12 : hour >= 12;
+    });
+  }
+
+  return rows.slice(0, limit).map(r => ({
     id: r.id,
     doctorId: r.doctor_id,
     date: r.slot_date,
@@ -311,7 +352,7 @@ function saveAppointment(details) {
 }
 
 // ─────────────────────────────────────────────
-// Office & Prescription (unchanged)
+// Office & Prescription
 // ─────────────────────────────────────────────
 const OFFICE_INFO = {
   name: 'Kyron Medical Group',
@@ -328,16 +369,73 @@ const OFFICE_INFO = {
   urgentCare: 'After-hours: (206) 555-0199. Emergencies: call 911.',
 };
 
-const PRESCRIPTION_DATA = {
-  'metformin':    { medication: 'Metformin 500mg',    lastFilled: '2026-02-15', refillsRemaining: 3, status: 'ready',      readyDate: '2026-03-20' },
-  'lisinopril':   { medication: 'Lisinopril 10mg',    lastFilled: '2026-03-01', refillsRemaining: 2, status: 'ready',      readyDate: '2026-03-28' },
-  'atorvastatin': { medication: 'Atorvastatin 20mg',  lastFilled: '2026-01-20', refillsRemaining: 0, status: 'needs_auth', readyDate: null },
-  'default':      { medication: 'Your prescription',  lastFilled: '2026-02-20', refillsRemaining: 1, status: 'pending',    readyDate: '2026-03-30' },
-};
+// ─────────────────────────────────────────────
+// Seed demo prescriptions (idempotent)
+// ─────────────────────────────────────────────
+function seedDemoPrescriptions() {
+  const now = new Date().toISOString();
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO prescriptions
+      (id, patient_phone, patient_name, medication_name, medication_key,
+       last_filled, refills_remaining, status, ready_date, prescribing_doctor, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
 
-function getPrescriptionStatus(_patientName, medication) {
-  const key = medication ? medication.toLowerCase().split(' ')[0] : 'default';
-  return PRESCRIPTION_DATA[key] || PRESCRIPTION_DATA['default'];
+  const demos = [
+    // Demo patient 1 — (555) 123-4567
+    ['rx-demo-1', '+15551234567', 'Demo Patient', 'Metformin 500mg',    'metformin',    '2026-02-15', 3, 'ready',      '2026-03-20', 'Dr. Sarah Chen',    now, now],
+    ['rx-demo-2', '+15551234567', 'Demo Patient', 'Lisinopril 10mg',    'lisinopril',   '2026-03-01', 2, 'ready',      '2026-03-28', 'Dr. Sarah Chen',    now, now],
+    ['rx-demo-3', '+15551234567', 'Demo Patient', 'Atorvastatin 20mg',  'atorvastatin', '2026-01-20', 0, 'needs_auth', null,         'Dr. Sarah Chen',    now, now],
+    // Demo patient 2 — (555) 987-6543
+    ['rx-demo-4', '+15559876543', 'Test User',    'Metformin 1000mg',   'metformin',    '2026-03-10', 5, 'ready',      '2026-04-10', 'Dr. Raj Patel',     now, now],
+    ['rx-demo-5', '+15559876543', 'Test User',    'Ibuprofen 400mg',    'ibuprofen',    '2026-02-28', 1, 'pending',    '2026-04-01', 'Dr. Raj Patel',     now, now],
+  ];
+
+  const seed = db.transaction(() => {
+    for (const row of demos) insert.run(...row);
+  });
+  seed();
+}
+
+seedDemoPrescriptions();
+
+// Look up prescription by patient phone + optional medication name
+function getPrescriptionStatus(patientPhone, medication) {
+  const medKey = medication ? medication.toLowerCase().split(' ')[0] : null;
+
+  // Normalize phone: strip all non-digits, then prefix with +1 if 10 digits
+  let phone = patientPhone ? patientPhone.replace(/\D/g, '') : null;
+  if (phone && phone.length === 10) phone = '+1' + phone;
+  else if (phone && phone.length === 11 && phone.startsWith('1')) phone = '+' + phone;
+  else if (phone) phone = '+' + phone;
+
+  let row = null;
+
+  if (phone && medKey) {
+    row = db.prepare(
+      'SELECT * FROM prescriptions WHERE patient_phone = ? AND medication_key = ? LIMIT 1'
+    ).get(phone, medKey);
+  }
+
+  if (!row && phone) {
+    // Return the most recently updated prescription for this patient
+    row = db.prepare(
+      'SELECT * FROM prescriptions WHERE patient_phone = ? ORDER BY updated_at DESC LIMIT 1'
+    ).get(phone);
+  }
+
+  if (!row) {
+    return { status: 'not_found', message: 'No prescription found on file for this patient.' };
+  }
+
+  return {
+    medication: row.medication_name,
+    lastFilled: row.last_filled,
+    refillsRemaining: row.refills_remaining,
+    status: row.status,           // 'ready' | 'pending' | 'needs_auth'
+    readyDate: row.ready_date,
+    prescribingDoctor: row.prescribing_doctor,
+  };
 }
 
 // Expose raw doctor definitions for system prompt

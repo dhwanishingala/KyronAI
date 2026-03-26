@@ -60,11 +60,12 @@ export interface Message {
 }
 
 export interface PrescriptionStatus {
-  medication: string;
-  lastFilled: string;
-  refillsRemaining: number;
-  status: 'ready' | 'pending' | 'needs_auth';
-  readyDate: string | null;
+  medication?: string;
+  lastFilled?: string;
+  refillsRemaining?: number;
+  status: 'ready' | 'pending' | 'needs_auth' | 'not_found';
+  readyDate?: string | null;
+  message?: string;
 }
 
 export interface VoiceCallResult {
