@@ -67,12 +67,20 @@ router.post('/message', async (req, res) => {
   }
 });
 
-// GET /api/chat/session/:id — get session state (for debugging / UI sync)
+// GET /api/chat/session/:id — get session state + message history for page-refresh restore
 router.get('/session/:id', (req, res) => {
   const session = getSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found or expired' });
 
-  // Return non-sensitive session state
+  // Convert OpenAI-format message history to plain frontend format (text only)
+  const history = session.messages
+    .filter(m =>
+      (m.role === 'user' || m.role === 'assistant') &&
+      typeof m.content === 'string' &&
+      m.content.trim().length > 0
+    )
+    .map(m => ({ role: m.role, content: m.content }));
+
   res.json({
     id: session.id,
     phase: session.phase,
@@ -81,6 +89,7 @@ router.get('/session/:id', (req, res) => {
     selectedSlot: session.selectedSlot,
     bookingId: session.bookingId,
     workflow: session.workflow,
+    history,
   });
 });
 

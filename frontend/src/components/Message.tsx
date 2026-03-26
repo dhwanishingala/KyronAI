@@ -53,7 +53,7 @@ function ActionRenderer({ action, onSendMessage, onSelectSlot }: {
     }
 
     case 'show_booking_confirm': {
-      const { slot, doctor, intake } = action.data as any
+      const { slot, doctor } = action.data as any
       return (
         <div className="mt-3">
           <div className="glass-card rounded-2xl p-4">
@@ -109,6 +109,23 @@ function ActionRenderer({ action, onSendMessage, onSelectSlot }: {
       return (
         <div className="mt-3">
           <PrescriptionStatus data={action.data as any} />
+        </div>
+      )
+    }
+
+    case 'slot_unavailable': {
+      return (
+        <div className="mt-3">
+          <div className="glass-card rounded-xl p-3 flex items-center gap-3"
+            style={{ border: '1px solid rgba(239, 68, 68, 0.25)', background: 'rgba(239, 68, 68, 0.07)' }}>
+            <svg className="w-4 h-4 text-red-400 flex-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <div>
+              <p className="text-red-300 text-sm font-medium">Slot no longer available</p>
+              <p className="text-slate-500 text-xs mt-0.5">Someone else just booked this time. Please choose another slot.</p>
+            </div>
+          </div>
         </div>
       )
     }

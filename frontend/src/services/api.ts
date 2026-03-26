@@ -70,3 +70,23 @@ export async function getCallStatus(callId: string): Promise<{ status: string; s
   if (!res.ok) throw new Error(`Server error ${res.status}`);
   return res.json();
 }
+
+export interface RestoredSession {
+  id: string;
+  phase: string;
+  intake: Record<string, unknown>;
+  matchedDoctor: unknown;
+  selectedSlot: unknown;
+  bookingId: string | null;
+  history: Array<{ role: string; content: string }>;
+}
+
+export async function restoreSession(sessionId: string): Promise<RestoredSession | null> {
+  try {
+    const res = await fetch(`${API_BASE}/chat/session/${sessionId}`);
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
