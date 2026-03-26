@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { createSession, getSession } = require('../services/sessionStore');
 const { chat, getInitialGreeting } = require('../services/claude');
+const { checkInput, checkOutput } = require('../services/safetyGuard');
 
 // POST /api/chat/start — initialize a session and get the greeting
 router.post('/start', async (req, res) => {
@@ -39,8 +40,19 @@ router.post('/message', async (req, res) => {
     });
   }
 
+  const inputCheck = checkInput(message);
+  if (!inputCheck.safe) {
+    return res.json({ sessionId: session.id, reply: inputCheck.reply, action: null });
+  }
+
   try {
     const { reply, action } = await chat(session, message);
+
+    const outputCheck = checkOutput(reply);
+    if (!outputCheck.safe) {
+      return res.json({ sessionId: session.id, reply: outputCheck.reply, action: null });
+    }
+
     res.json({
       sessionId: session.id,
       reply,
