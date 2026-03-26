@@ -26,5 +26,8 @@ Thumbs.db
 # Claude Code internal
 .claude/
 
+# Database 
+backend/data/
+
 # PM2
 ecosystem.config.js

@@ -7,6 +7,7 @@ const {
   getSlotById,
   getDoctor,
   getPrescriptionStatus,
+  saveAppointment,
   OFFICE_INFO,
 } = require('../data/doctors');
 const { updateSession, addMessage } = require('./sessionStore');
@@ -242,6 +243,9 @@ async function executeTool(toolName, toolInput, session) {
       sessionUpdates.bookingId = bookingId;
       sessionUpdates.bookingDetails = bookingDetails;
       sessionUpdates.phase = 'POST_BOOKING';
+
+      // Persist to database
+      saveAppointment({ ...bookingDetails, sessionId: session.id });
 
       const emailService = require('./emailService');
       const smsService = require('./smsService');
