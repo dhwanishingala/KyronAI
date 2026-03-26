@@ -1,0 +1,75 @@
+const express = require('express');
+const router = express.Router();
+const { createSession, getSession } = require('../services/sessionStore');
+const { chat, getInitialGreeting } = require('../services/claude');
+
+// POST /api/chat/start — initialize a session and get the greeting
+router.post('/start', async (req, res) => {
+  try {
+    const session = createSession();
+    const greeting = await getInitialGreeting(session);
+    res.json({
+      sessionId: session.id,
+      reply: greeting,
+      action: null,
+    });
+  } catch (err) {
+    console.error('[Chat] Start error:', err);
+    res.status(500).json({ error: 'Failed to start session', details: err.message });
+  }
+});
+
+// POST /api/chat/message — send a message and get a reply
+router.post('/message', async (req, res) => {
+  const { sessionId, message } = req.body;
+
+  if (!sessionId || !message) {
+    return res.status(400).json({ error: 'sessionId and message are required' });
+  }
+
+  let session = getSession(sessionId);
+  if (!session) {
+    // Session expired — create a new one
+    session = createSession();
+    return res.json({
+      sessionId: session.id,
+      reply: "It looks like your session has expired. Let me start fresh — welcome to Kyron Medical! How can I help you today?",
+      action: null,
+      sessionExpired: true,
+    });
+  }
+
+  try {
+    const { reply, action } = await chat(session, message);
+    res.json({
+      sessionId: session.id,
+      reply,
+      action,
+    });
+  } catch (err) {
+    console.error('[Chat] Message error:', err);
+    res.status(500).json({
+      error: 'Failed to process message',
+      details: process.env.NODE_ENV === 'development' ? err.message : undefined,
+    });
+  }
+});
+
+// GET /api/chat/session/:id — get session state (for debugging / UI sync)
+router.get('/session/:id', (req, res) => {
+  const session = getSession(req.params.id);
+  if (!session) return res.status(404).json({ error: 'Session not found or expired' });
+
+  // Return non-sensitive session state
+  res.json({
+    id: session.id,
+    phase: session.phase,
+    intake: session.intake,
+    matchedDoctor: session.matchedDoctor,
+    selectedSlot: session.selectedSlot,
+    bookingId: session.bookingId,
+    workflow: session.workflow,
+  });
+});
+
+module.exports = router;
